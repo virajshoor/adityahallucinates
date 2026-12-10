@@ -536,8 +536,24 @@ bool Position::see_ge(Move m, int threshold) const {
 }
 
 bool Position::is_insufficient_material() const {
-  return !(pieces(PAWN) | pieces(ROOK) | pieces(QUEEN)) &&
-         popcount(pieces(KNIGHT) | pieces(BISHOP)) <= 1;
+  if (pieces(PAWN) | pieces(ROOK) | pieces(QUEEN)) return false;
+
+  const Bitboard minors = pieces(KNIGHT) | pieces(BISHOP);
+  if (popcount(minors) <= 1) return true;
+
+  // With only bishops remaining and every bishop on one square color,
+  // neither side can create a mating attack.
+  if (!pieces(KNIGHT)) {
+    bool light = false, dark = false;
+    Bitboard bishops = pieces(BISHOP);
+    while (bishops) {
+      Square s = pop_lsb(bishops);
+      if ((file_of(s) + rank_of(s)) & 1) light = true;
+      else dark = true;
+    }
+    if (!light || !dark) return true;
+  }
+  return false;
 }
 
 bool Position::is_draw(int ply) const {
