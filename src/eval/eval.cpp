@@ -171,7 +171,11 @@ int current_eval_mode() {
   int mode = g_eval_mode.load(std::memory_order_relaxed);
   if (mode >= 0) return mode;
   const char* env = std::getenv("ADITYA_EVAL");
-  mode = eval_mode_value(env ? env : "micro");
+  const char* legacy_nnue = std::getenv("ADITYA_USE_NNUE");
+  if (!env && legacy_nnue && legacy_nnue[0] == '1')
+    mode = 0; // explicit legacy NNUE opt-in selects the legacy evaluation path
+  else
+    mode = eval_mode_value(env ? env : "micro");
   g_eval_mode.store(mode, std::memory_order_relaxed);
   return mode;
 }
@@ -544,25 +548,24 @@ Value evaluate(const Position& pos, const NnueAccumulator* acc) {
     Value micro = evaluate_micro_nnue(pos);
     if (micro != VALUE_NONE) {
       if (eval_mode == 1) return micro;
-      static int micro_weight = -1;
-      if (micro_weight < 0) {
+      static const int micro_weight = [] {
         const char* w = std::getenv("ADITYA_MICRO_WEIGHT");
-        micro_weight = w ? std::clamp(std::atoi(w), 0, 100) : 70;
-      }
+        return w ? std::clamp(std::atoi(w), 0, 100) : 70;
+      }();
       Value classical = classical_evaluate(pos);
       return Value((int(classical) * (100 - micro_weight) + int(micro) * micro_weight) / 100);
     }
   }
 
   // Classical is the fallback. The legacy NNUE path is opt-in with ADITYA_USE_NNUE=1.
-  static int use_nnue = -1;
-  static int blend = -1; // percent classical, default 70
-  if (use_nnue < 0) {
+  static const int use_nnue = [] {
     const char* e = std::getenv("ADITYA_USE_NNUE");
-    use_nnue = (e && e[0] == '1') ? 1 : 0;
+    return (e && e[0] == '1') ? 1 : 0;
+  }();
+  static const int blend = [] { // percent classical, default 70
     const char* b = std::getenv("ADITYA_NNUE_BLEND");
-    blend = b ? std::clamp(std::atoi(b), 0, 100) : 70;
-  }
+    return b ? std::clamp(std::atoi(b), 0, 100) : 70;
+  }();
   if (use_nnue && nnue_ready() && blend < 100) {
     // Skip net when blend=100 (pure classical) so NPS is not destroyed.
     Value net = (acc && acc->computed) ? nnue().evaluate(pos, *acc) : nnue().evaluate(pos);
