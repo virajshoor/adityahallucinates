@@ -8,10 +8,13 @@ import chess
 import chess.engine
 from pathlib import Path
 
+from traceroot_utils import init_traceroot, observe, shutdown_traceroot, update_current_span
+
 ROOT = Path(__file__).resolve().parents[1]
 ADITYA = ROOT / "build" / "aditya"
 
 
+@observe(name="eval_selfplay_game", type="tool", capture_input=False, capture_output=False)
 def play_game(white, black, limit) -> float:
     """Return white's score: 1/0.5/0."""
     board = chess.Board()
@@ -28,13 +31,12 @@ def play_game(white, black, limit) -> float:
         if board.ply() > 400:
             break
     res = board.result(claim_draw=True)
-    if res == "1-0":
-        return 1.0
-    if res == "0-1":
-        return 0.0
-    return 0.5
+    score = 1.0 if res == "1-0" else 0.0 if res == "0-1" else 0.5
+    update_current_span(output={"white_score": score, "result": res, "plies": board.ply()})
+    return score
 
 
+@observe(name="eval_selfplay_match", type="agent", capture_input=False, capture_output=False)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--games", type=int, default=40)
@@ -47,8 +49,10 @@ def main():
 
     env_classic = os.environ.copy()
     env_classic["ADITYA_USE_NNUE"] = "0"
+    env_classic["ADITYA_EVAL"] = "classical"
     env_nnue = os.environ.copy()
     env_nnue["ADITYA_USE_NNUE"] = "1"
+    env_nnue["ADITYA_EVAL"] = "classical"  # let the legacy NNUE path handle evaluation
     env_nnue["ADITYA_NNUE_BLEND"] = str(args.blend)
     eval_path = str((ROOT / args.eval_file).resolve() if not Path(args.eval_file).is_absolute()
                     else Path(args.eval_file))
@@ -77,6 +81,11 @@ def main():
                 f"score={nscore} running={points/(g+1):.3f}",
                 flush=True,
             )
+        update_current_span(
+            input={"games": args.games, "movetime": args.movetime, "blend": args.blend},
+            output={"nnue_score": points / args.games, "points": points},
+            metadata={"engine": "adityahallucinates", "kind": "eval_ab"},
+        )
         print(f"NNUE score {points}/{args.games} = {points/args.games:.3f} (blend={args.blend})")
     finally:
         classic.quit()
@@ -84,4 +93,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    init_traceroot()
+    try:
+        main()
+    finally:
+        shutdown_traceroot()

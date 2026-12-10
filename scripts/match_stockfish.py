@@ -12,6 +12,8 @@ import chess
 import chess.engine
 import chess.pgn
 
+from traceroot_utils import init_traceroot, observe, shutdown_traceroot, update_current_span
+
 ROOT = Path(__file__).resolve().parents[1]
 ADITYA = ROOT / "build" / "aditya"
 STOCKFISH = ROOT / "third_party" / "stockfish" / "stockfish-ubuntu-x86-64-avx2"
@@ -26,7 +28,9 @@ def newgame(engine: chess.engine.SimpleEngine) -> None:
         pass
 
 
+@observe(name="stockfish_game", type="tool", capture_input=False, capture_output=False)
 def play_game(aditya, sf, aditya_white: bool, movetime: float):
+    update_current_span(input={"aditya_white": aditya_white, "movetime": movetime})
     newgame(aditya)
     newgame(sf)
 
@@ -63,9 +67,16 @@ def play_game(aditya, sf, aditya_white: bool, movetime: float):
     aditya_score = score_white if aditya_white else (1.0 - score_white)
     game.headers["Result"] = board.result(claim_draw=True)
     game.headers["Termination"] = term
+    update_current_span(output={
+        "aditya_score": aditya_score,
+        "result": game.headers["Result"],
+        "termination": term,
+        "plies": board.ply(),
+    })
     return aditya_score, game, term
 
 
+@observe(name="stockfish_strength_match", type="agent", capture_input=False, capture_output=False)
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--games", type=int, default=20)
@@ -137,6 +148,22 @@ def main() -> int:
         }
         out_json = RESULTS / f"summary_{label}.json"
         out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        update_current_span(
+            input={
+                "label": label,
+                "games": args.games,
+                "movetime": args.movetime,
+                "threads": args.threads,
+                "target": args.target,
+            },
+            output={
+                "score": avg,
+                "points": sum(scores),
+                "passed": summary["passed"],
+                "pgn": str(games_path),
+            },
+            metadata={"engine": "adityahallucinates", "opponent": "stockfish"},
+        )
         print(json.dumps(summary, indent=2))
         print(f"PGN: {games_path}")
         return 0 if summary["passed"] else 2
@@ -146,4 +173,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    init_traceroot()
+    try:
+        sys.exit(main())
+    finally:
+        shutdown_traceroot()

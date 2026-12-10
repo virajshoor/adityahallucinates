@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-10",
+  "architecture": "feature-dense micro-NNUE (934 sparse inputs, 64 hidden per perspective, 8 material buckets, AVX2 int16 accumulation)",
+  "correctness": {
+    "feature_eval_crosscheck": "C++ scores matched an independent scalar implementation on startpos, Kiwipete, bare-kings, and 1.e4 e5 2.Nf3 positions",
+    "perft": "all existing perft tests passed"
+  },
+  "selfplay_vs_classical": [
+    {
+      "time_control": "fixed depth 5",
+      "games": 12,
+      "micro_score": 6.5,
+      "score_pct": 54.2,
+      "note": "small-sample smoke test"
+    },
+    {
+      "time_control": "fixed depth 8",
+      "games": 16,
+      "micro_score": 9.5,
+      "score_pct": 59.4,
+      "note": "evaluation-quality comparison without time-cost bias"
+    },
+    {
+      "time_control": "0.1s/move",
+      "games": 24,
+      "micro_score": 15.0,
+      "score_pct": 62.5,
+      "note": "post-AVX2 practical speed test"
+    },
+    {
+      "time_control": "0.5s/move",
+      "games": 16,
+      "micro_score": 11.0,
+      "score_pct": 68.8,
+      "note": "longer practical control; still small sample"
+    }
+  ],
+  "stockfish_elo3000_0_5s_16_games": {
+    "classical_score": 2.5,
+    "classical_score_pct": 15.6,
+    "micro_score": 5.0,
+    "micro_score_pct": 31.3,
+    "note": "same machine/time control; small-sample comparison"
+  },
+  "blend_probe": {
+    "time_control": "0.1s/move",
+    "games": 24,
+    "microblend_vs_micro_score_pct": 45.8,
+    "note": "pure micro selected as default; difference is within small-sample noise"
+  }
+}

@@ -1,8 +1,11 @@
 #include "eval/eval.hpp"
+#include "eval/micro_nnue.hpp"
 #include "nnue/nnue.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace ah {
 
@@ -156,7 +159,28 @@ int doubled_penalty_mg = 11, doubled_penalty_eg = 56;
 int passed_bonus_mg[8] = {0, 5, 12, 24, 40, 70, 110, 0};
 int passed_bonus_eg[8] = {0, 15, 30, 55, 90, 150, 260, 0};
 
+std::atomic<int> g_eval_mode{-1};
+
+int eval_mode_value(const std::string& mode) {
+  if (mode == "classical") return 0;
+  if (mode == "microblend") return 2;
+  return 1;
+}
+
+int current_eval_mode() {
+  int mode = g_eval_mode.load(std::memory_order_relaxed);
+  if (mode >= 0) return mode;
+  const char* env = std::getenv("ADITYA_EVAL");
+  mode = eval_mode_value(env ? env : "micro");
+  g_eval_mode.store(mode, std::memory_order_relaxed);
+  return mode;
+}
+
 } // namespace
+
+void set_eval_mode(const std::string& mode) {
+  g_eval_mode.store(eval_mode_value(mode), std::memory_order_relaxed);
+}
 
 Value classical_evaluate(const Position& pos) {
   int mg[COLOR_NB] = {}, eg[COLOR_NB] = {};
@@ -512,7 +536,25 @@ Value evaluate(const Position& pos) {
 }
 
 Value evaluate(const Position& pos, const NnueAccumulator* acc) {
-  // Classical is the strength default. NNUE only when ADITYA_USE_NNUE=1 and loaded.
+  // Evaluation architecture is selectable for SPRT-style A/B tests:
+  //   ADITYA_EVAL=classical | micro | microblend
+  // microblend uses ADITYA_MICRO_WEIGHT as the micro-network percentage.
+  const int eval_mode = current_eval_mode();
+  if ((eval_mode == 1 || eval_mode == 2) && micro_nnue_ready()) {
+    Value micro = evaluate_micro_nnue(pos);
+    if (micro != VALUE_NONE) {
+      if (eval_mode == 1) return micro;
+      static int micro_weight = -1;
+      if (micro_weight < 0) {
+        const char* w = std::getenv("ADITYA_MICRO_WEIGHT");
+        micro_weight = w ? std::clamp(std::atoi(w), 0, 100) : 70;
+      }
+      Value classical = classical_evaluate(pos);
+      return Value((int(classical) * (100 - micro_weight) + int(micro) * micro_weight) / 100);
+    }
+  }
+
+  // Classical is the fallback. The legacy NNUE path is opt-in with ADITYA_USE_NNUE=1.
   static int use_nnue = -1;
   static int blend = -1; // percent classical, default 70
   if (use_nnue < 0) {

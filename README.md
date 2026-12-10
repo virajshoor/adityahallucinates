@@ -1,58 +1,134 @@
-# adityahallucinates
+# AdityaHallucinates
 
-A from-scratch C++ chess engine (classical alpha-beta + handcrafted eval), strength-tested against Stockfish 17.1.
+A C++20 UCI chess engine. The current strength architecture is a **feature-dense micro-NNUE**: a small integer neural evaluator embedded directly in the binary, paired with the existing alpha-beta search rather than replacing it with a slower large-network stack.
 
-## Strength ladder (local matches)
+## The honest 5000+ note
 
-| Opponent | Time/move | Score | Status |
-|----------|----------:|------:|--------|
-| SF Skill 0–3 | ~0.25s | ≥75–90% | pass |
-| SF Skill **4** | 0.25s | **78.1%** | **pass** |
-| SF Skill **5** | **1.5s** | **90.6%** | **pass** |
-| SF `UCI_Elo` 1400–1800 | ~0.25s | ≥80% | pass |
-| SF `UCI_Elo` **2000** | 0.25s | **96.9%** | **pass** |
-| SF `UCI_Elo` **2100** | **1.5s** | **100%** | **pass** |
-| SF `UCI_Elo` **2200** | **3.0s** | **100%** | **pass** |
-| SF `UCI_Elo` **2400** | **3.0s** | **90.6%** | **pass** |
-| SF `UCI_Elo` **2600** | **5.0s** | **75%** | **pass** |
-| SF `UCI_Elo` **2800** | **5.0s** | **75%** | **pass** |
-| SF `UCI_Elo` 3000 | 5.0s | **v28 32g 53.1%** (W56/B50); v29 soft-draw 46.9% (revert); HalfKA infra next | ceiling |
+5000+ Elo is not claimed here. Stockfish's `UCI_Elo` calibration only reaches 3190, unrestricted top engines are far below 5000 on human-calibrated scales, and this repository has no opponent or rating pool that can validate a 5000+ claim. Inventing that number would be a hallucination, not a measurement.
 
-**Primary 75% gate:** cleared through Stockfish `UCI_Elo` **2800** @5s (and Skill 5).
+What this patch does instead is measurable: it replaces the default classical evaluation with a compact neural architecture and validates it in direct A/B games.
 
-**Key fixes:** PeSTO PST rank orientation; SEE threat eval + mover color/pins; tempo polarity; full Hash TT.
+## Architecture
 
-**Note on “Elo 5000”:** Stockfish `UCI_Elo` only calibrates **1320–3190**; full unrestricted SF is ~3600. There is no Elo-5000 opponent on this ladder — the goal is to climb Skill / `UCI_Elo` / full SF as far as possible.
+### Search
 
-**Continue later:** see [next.md](next.md) for the exact checkpoint, how to run, and the next strength steps.
+- Iterative-deepening principal variation search with alpha-beta and null-window searches
+- Transposition table with aging, clustered replacement, and PV-move ordering
+- Late-move reductions, futility pruning, reverse-futility pruning, razoring, and late-move pruning
+- Static-exchange evaluation for move ordering and quiescence pruning
+- Check extensions, capture extensions, and singular extensions
+- Killer, history, continuation-history, and capture-history ordering
+- Lazy SMP helper threads with shared counters and shared TT
+- Time control with allocation, soft/hard deadlines, and node-based time shaping
+
+### Feature-dense micro-NNUE evaluation
+
+The default evaluator is `EvalMode=micro`:
+
+- 934 sparse input features per king-relative perspective
+- Piece-square features, piece-mobility buckets, passed/isolated/doubled pawns, open and semi-open rook files, bishop-pair presence, king-attack units, and pawn-shelter deltas
+- Two STM-relative 64-channel hidden accumulators
+- Eight output buckets selected by non-pawn material
+- int8/int16 inference implemented with AVX2 widening accumulation and paired integer dot products
+- A lock-free direct-mapped evaluation cache keyed by the position hash
+- Network weights embedded in the binary; no runtime network download is required
+
+The network and feature map are based on Sable's MIT-licensed distilled evaluation network; attribution is in `licenses/SABLE_LICENSE`. The C++ implementation here is independent and purpose-built for this engine.
+
+Evaluation modes can be selected through UCI:
+
+```text
+setoption name EvalMode value micro       # default, strongest measured mode
+setoption name EvalMode value classical   # previous handcrafted evaluator
+setoption name EvalMode value microblend  # 70/30 micro/classical by default
+```
+
+For batch experiments, `ADITYA_EVAL=classical|micro|microblend` selects the initial mode and `ADITYA_MICRO_WEIGHT=0..100` tunes the blend percentage.
+
+## Measured validation
+
+Small-sample results on this machine (8 CPU threads total, one thread per engine unless noted):
+
+| Test | Result |
+|---|---:|
+| Micro vs classical, fixed depth 8, 16 games | 59.4% for micro |
+| Micro vs classical, 0.1s/move, 24 games | 62.5% for micro |
+| Micro vs classical, 0.5s/move, 16 games | 68.8% for micro |
+| Classical vs Stockfish `UCI_Elo=3000`, 0.5s/move, 16 games | 15.6% |
+| Micro vs Stockfish `UCI_Elo=3000`, 0.5s/move, 16 games | 31.3% |
+
+The Stockfish comparison is intentionally same-time-control and same-machine. It supports micro being stronger than the previous default under these conditions, but 16-game matches remain noisy. It does **not** establish an absolute Elo near 5000.
+
+Detailed validation notes are in `results/micro_nnue_validation.json`.
 
 ## Build
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./scripts/smoke_run.sh       # perft + one UCI move
-./build/aditya               # UCI (stdin)
 ```
 
-## Match Stockfish
+Python benchmark scripts need `python-chess`:
+
+```bash
+pip install python-chess
+```
+
+## Run
+
+```bash
+printf 'uci\nposition startpos\ngo depth 12\nquit\n' | ./build/aditya
+```
+
+Useful UCI options:
+
+```text
+setoption name Threads value 2
+setoption name Hash value 256
+setoption name EvalMode value micro
+```
+
+## Benchmark
+
+Fetch Stockfish once:
 
 ```bash
 ./scripts/fetch_stockfish.sh
-pip install python-chess
-python3 scripts/match_stockfish.py --elo 2100 --games 16 --movetime 1.5 --target 0.75
-python3 scripts/match_stockfish.py --elo 2000 --games 16 --movetime 0.25 --target 0.75
-python3 scripts/match_stockfish.py --skill 4 --games 16 --movetime 0.25 --target 0.75
 ```
 
-## Engine features
+Run the strength harness:
 
-- Bitboards + magic sliding attacks
-- Legal move generation (perft suite green)
-- PeSTO-style eval (material, PST, mobility, pawns, king safety, outposts, space, passer king proximity)
-- PVS search: TT, NMP, LMR, SEE pruning, qsearch checks, killers/history/countermoves
-- Optional NNUE with incremental accumulators (`ADITYA_USE_NNUE=1`, classical default — stronger/faster for now)
-- Expanded weighted opening book
-- UCI protocol
+```bash
+python3 scripts/match_stockfish.py --target 3000 --games 32 --movetime 5 --threads 2
+```
 
-See [PLAN.md](PLAN.md) for NNUE / SPRT roadmap.
+The summary JSON and PGNs are written under `results/`.
+
+## TraceRoot observability
+
+The benchmark and evaluation self-play scripts include optional TraceRoot tracing for match-level and per-game spans. Tracing is dependency-free and becomes a no-op unless the modern SDK and credentials are installed.
+
+Requirements:
+
+- Python 3.11 or newer for the modern TraceRoot SDK
+- `TRACEROOT_API_KEY` set in the environment
+- Optional `TRACEROOT_HOST_URL` for a non-default endpoint
+
+Install:
+
+```bash
+pip install -r requirements-traceroot.txt
+```
+
+Run with tracing enabled:
+
+```bash
+TRACEROOT_API_KEY=... python3 scripts/match_stockfish.py --target 3000 --games 16 --movetime 1
+TRACEROOT_API_KEY=... python3 scripts/selfplay_nnue.py --games 8 --movetime 0.1
+```
+
+Captured spans include match inputs, score summaries, per-game results, termination reasons, and ply counts. Raw move lists and large payloads are deliberately not captured. `TRACEROOT_ENABLED=0` disables export even when credentials exist.
+
+## Legacy NNUE work
+
+The earlier experimental HalfKA/AHNNUE evaluator remains available through `ADITYA_USE_NNUE=1` and `EvalFile`, but it is not the default because previous checkpoints were weaker than classical evaluation. See `PLAN.md` and `next.md` for the historical ladder.

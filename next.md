@@ -1,6 +1,16 @@
 # Next session — continue from here
 
-## Current checkpoint (stop here)
+## Current checkpoint — feature-dense micro-NNUE
+
+Default eval is now `EvalMode=micro`: 934 sparse input features, dual 64-channel STM-relative accumulators, 8 material buckets, AVX2 int16 inference, and a lock-free hash-keyed eval cache. The weights are embedded in `src/eval/micro_net_weights.hpp` and derive from Sable's MIT-licensed distilled network (`licenses/SABLE_LICENSE`).
+
+Measured on 2026-12-10: micro beat classical 9.5/16 at fixed depth 8, 15/24 at 0.1s/move, and 11/16 at 0.5s/move. Against Stockfish `UCI_Elo=3000` at 0.5s/move, classical scored 2.5/16 while micro scored 5/16. Samples are small; validate with 32+ games before trusting further deltas. Full details: `results/micro_nnue_validation.json`.
+
+TraceRoot instrumentation is optional in `scripts/match_stockfish.py` and `scripts/selfplay_nnue.py`; install `requirements-traceroot.txt` with Python 3.11+ and set `TRACEROOT_API_KEY`.
+
+Do not claim 5000+ Elo. Stockfish `UCI_Elo` tops out at 3190 and there is no valid 5000-scale opponent in this repo.
+
+## Historical classical checkpoint
 
 Classical UCI engine `build/aditya` is runnable and strength-tested vs Stockfish 17.1.
 
@@ -16,7 +26,7 @@ Classical UCI engine `build/aditya` is runnable and strength-tested vs Stockfish
 | `UCI_Elo` 2800 | **5.0s/move** | **75% pass (12/16)** |
 | `UCI_Elo` 3000 | **5.0s** | **v28 32g 53.1%** best classical; v30 corrHist/SE/rim **34.4%** (reverted); HalfKA still fails self-play |
 
-**Default eval is classical.** Critical fixes this session:
+**At this historical checkpoint, default eval was classical.** Critical fixes from that session:
 1. PeSTO PSTs were rank-flipped (a1=0 vs rank-8-first) — ~300–500cp inflation + exchange blunders
 2. SEE-based threat eval for winning opponent captures (e.g. BxR on “defended” rook)
 3. SEE mover color + pins + promotion next-victim; pawn `gives_check`

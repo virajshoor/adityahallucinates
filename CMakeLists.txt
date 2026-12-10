@@ -21,6 +21,7 @@ set(ENGINE_SOURCES
   src/movegen/movegen.cpp
   src/movegen/magics.cpp
   src/eval/eval.cpp
+  src/eval/micro_nnue.cpp
   src/search/tt.cpp
   src/search/search.cpp
   src/search/book.cpp
