@@ -535,7 +535,30 @@ bool Position::see_ge(Move m, int threshold) const {
   return bool(res);
 }
 
+bool Position::is_insufficient_material() const {
+  if (pieces(PAWN) | pieces(ROOK) | pieces(QUEEN)) return false;
+
+  const Bitboard minors = pieces(KNIGHT) | pieces(BISHOP);
+  if (popcount(minors) <= 1) return true;
+
+  // With only bishops remaining and every bishop on one square color,
+  // neither side can create a mating attack.
+  if (!pieces(KNIGHT)) {
+    bool light = false, dark = false;
+    Bitboard bishops = pieces(BISHOP);
+    while (bishops) {
+      Square s = pop_lsb(bishops);
+      if ((file_of(s) + rank_of(s)) & 1) light = true;
+      else dark = true;
+    }
+    if (!light || !dark) return true;
+  }
+  return false;
+}
+
 bool Position::is_draw(int ply) const {
+  if (is_insufficient_material()) return true;
+
   // Fifty-move: never claim draw while in check — may be checkmate.
   if (st->rule50 >= 100 && !checkers()) return true;
 

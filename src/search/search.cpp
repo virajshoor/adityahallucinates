@@ -219,6 +219,7 @@ Value Search::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
   if (ss->ply >= MAX_PLY - 1) return eval_pos(pos, ss);
 
   if (pos.is_draw(ss->ply)) {
+    if (pos.is_insufficient_material()) return VALUE_DRAW;
     Value stand = eval_pos(pos, ss);
     if (std::abs(int(stand)) > 80) return Value(stand / 5);
     return VALUE_DRAW;
@@ -371,6 +372,7 @@ Value Search::search_node(Position& pos, Stack* ss, Value alpha, Value beta, Dep
   // 2-fold / rule50 draw: soft-draw toward eval when clearly better/worse
   // v29 stronger conversion soft-draw regressed Elo3000 (37.5% vs v28 50%) — keep /5.
   if (!rootNode && pos.is_draw(ss->ply)) {
+    if (pos.is_insufficient_material()) return VALUE_DRAW;
     if (!inCheck && std::abs(int(eval)) > 80) return Value(eval / 5);
     return VALUE_DRAW;
   }
