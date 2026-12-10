@@ -535,7 +535,14 @@ bool Position::see_ge(Move m, int threshold) const {
   return bool(res);
 }
 
+bool Position::is_insufficient_material() const {
+  return !(pieces(PAWN) | pieces(ROOK) | pieces(QUEEN)) &&
+         popcount(pieces(KNIGHT) | pieces(BISHOP)) <= 1;
+}
+
 bool Position::is_draw(int ply) const {
+  if (is_insufficient_material()) return true;
+
   // Fifty-move: never claim draw while in check — may be checkmate.
   if (st->rule50 >= 100 && !checkers()) return true;
 

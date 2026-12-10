@@ -62,6 +62,7 @@ public:
   bool see_ge(Move m, int threshold = 0) const;
 
   bool is_draw(int ply) const;
+  bool is_insufficient_material() const;
   bool has_repeated() const;
 
   int non_pawn_material(Color c) const { return npm[c]; }
