@@ -111,7 +111,10 @@ void uci_loop() {
       while (!value.empty() && value[0] == ' ') value.erase(0, 1);
       if (name == "Hash") search.set_hash(std::stoul(value));
       else if (name == "Threads") search.set_threads(std::stoi(value));
-      else if (name == "EvalMode") set_eval_mode(value);
+      else if (name == "EvalMode") {
+        set_eval_mode(value);
+        search.clear();
+      }
       else if (name == "EvalFile") {
         if (load_nnue(value))
           std::cout << "info string loaded NNUE " << value << std::endl;
